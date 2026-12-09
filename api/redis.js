@@ -149,12 +149,16 @@ module.exports = async function handler(req, res) {
       const reason = String(body.reason || "").trim().slice(0, 1000);
       if (!reason) return send(res, 400, { error: "A ban reason is required." });
       const duration = String(body.duration || "permanent");
-      const durationMs = duration === "1d" ? 86400000 : duration === "7d" ? 604800000 : duration === "30d" ? 2592000000 : 0;
-      if (!["permanent", "1d", "7d", "30d"].includes(duration)) return send(res, 400, { error: "Invalid ban duration." });
+      const durationMs = duration === "15s" ? 15000 : duration === "1d" ? 86400000 : duration === "3d" ? 259200000 : duration === "7d" ? 604800000 : 0;
+      if (!["15s", "1d", "3d", "7d", "permanent"].includes(duration)) return send(res, 400, { error: "Invalid ban duration." });
+      const offensiveItem = String(body.offensiveItem || "").trim().slice(0, 500);
+      const moderatorNote = String(body.moderatorNote || "").trim().slice(0, 1000);
+      const supportUrl = String(body.supportUrl || "").trim().slice(0, 500);
+      if (supportUrl && supportUrl !== "#support" && !/^https:\/\//i.test(supportUrl)) return send(res, 400, { error: "Support URL must use HTTPS." });
       const createdAt = new Date().toISOString();
       const ban = {
         discordId, username: account.username || account.discordUsername || "Discord user",
-        reason, duration, createdAt,
+        reason, duration, offensiveItem, moderatorNote, supportUrl, createdAt,
         expiresAt: durationMs ? new Date(Date.now() + durationMs).toISOString() : null
       };
       if (durationMs) await redis(config, ["SET", key, JSON.stringify(ban), "PX", durationMs]);
