@@ -65,7 +65,7 @@ module.exports = async function handler(req, res) {
 
     if (action === "list") {
       const cursor = String(body.cursor ?? "0");
-      if (!/^\\d+$/.test(cursor)) return send(res, 400, { error: "Invalid scan cursor." });
+      if (!/^\d+$/.test(cursor)) return send(res, 400, { error: "Invalid scan cursor." });
 
       // SCAN avoids blocking Redis with KEYS * on a large production database.
       const scan = await redisCommand(config, ["SCAN", cursor, "COUNT", "100"]);
