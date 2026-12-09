@@ -128,6 +128,39 @@ module.exports = async function handler(req, res) {
   try {
     const config = redisConfig();
     const body = req.body || {};
+    if (["banStatus", "giveBan", "removeBan"].includes(body.action)) {
+      const discordId = String(body.discordId || "");
+      if (!/^\d{17,20}$/.test(discordId)) return send(res, 400, { error: "Invalid Discord user ID." });
+      const key = `pinkori:moderation:ban:${discordId}`;
+      if (body.action === "banStatus") {
+        const ban = parseJson(await redis(config, ["GET", key]));
+        if (ban && ban.expiresAt && Date.parse(ban.expiresAt) <= Date.now()) {
+          await redis(config, ["DEL", key]);
+          return send(res, 200, { banned: false, ban: null });
+        }
+        return send(res, 200, { banned: Boolean(ban), ban });
+      }
+      if (body.action === "removeBan") {
+        await redis(config, ["DEL", key]);
+        return send(res, 200, { banned: false });
+      }
+      const account = await getAccount(config, discordId);
+      if (!account) return send(res, 404, { error: "Discord-linked account not found." });
+      const reason = String(body.reason || "").trim().slice(0, 1000);
+      if (!reason) return send(res, 400, { error: "A ban reason is required." });
+      const duration = String(body.duration || "permanent");
+      const durationMs = duration === "1d" ? 86400000 : duration === "7d" ? 604800000 : duration === "30d" ? 2592000000 : 0;
+      if (!["permanent", "1d", "7d", "30d"].includes(duration)) return send(res, 400, { error: "Invalid ban duration." });
+      const createdAt = new Date().toISOString();
+      const ban = {
+        discordId, username: account.username || account.discordUsername || "Discord user",
+        reason, duration, createdAt,
+        expiresAt: durationMs ? new Date(Date.now() + durationMs).toISOString() : null
+      };
+      if (durationMs) await redis(config, ["SET", key, JSON.stringify(ban), "PX", durationMs]);
+      else await redis(config, ["SET", key, JSON.stringify(ban)]);
+      return send(res, 200, { banned: true, ban });
+    }
     if (body.action === "users") {
       const result = await listUsers(config, String(body.cursor ?? "0"));
       return send(res, 200, result);
