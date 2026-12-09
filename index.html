@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111318">
+<title>PINKORI Admin · Redis</title>
+<style>
+:root{color-scheme:dark;--bg:#0d0f13;--panel:#15181e;--panel2:#1b1f27;--line:#292e38;--text:#f2f4f8;--muted:#929aa8;--accent:#7c9cff;--red:#f07178;--green:#62c99b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,Segoe UI,Arial}button,input{font:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:9px;padding:9px 13px;background:#222733;color:var(--text)}button:hover{border-color:#59677f}button:disabled{opacity:.5;cursor:wait}.primary{background:#3157b7;border-color:#4169cb}.danger{color:#ff9ba0;border-color:#63363b;background:#2b1b20}.muted{color:var(--muted)}header{height:66px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:#111318;position:sticky;top:0;z-index:5}.brand{font-weight:800;letter-spacing:.13em}.brand span{color:var(--accent)}.tag{font-size:11px;color:var(--muted);letter-spacing:.12em;margin-left:12px}.wrap{max-width:1200px;margin:32px auto;padding:0 22px}.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px}h1{font-size:25px;margin:0 0 5px}p{margin:0;color:var(--muted)}.toolbar{display:flex;gap:9px;align-items:center}.search{width:min(320px,45vw);background:var(--panel);border:1px solid var(--line);border-radius:9px;color:var(--text);padding:10px 12px}.stats{display:flex;gap:12px;margin-bottom:18px}.stat{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:13px 16px;min-width:150px}.stat b{display:block;font-size:21px}.stat small{color:var(--muted)}.tablebox{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}table{width:100%;border-collapse:collapse}th{text-align:left;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.1em;background:#191d25;padding:12px 15px}td{padding:13px 15px;border-top:1px solid var(--line);vertical-align:middle}.key{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}.type{display:inline-block;padding:3px 8px;border:1px solid #394355;border-radius:20px;color:#b9c9f7;font-size:11px}.actions{display:flex;gap:7px;justify-content:flex-end}.empty{text-align:center;padding:50px 15px;color:var(--muted)}.footer{display:flex;justify-content:space-between;align-items:center;padding:14px;color:var(--muted)}.modalback{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:18px;z-index:10}.modal{width:min(560px,100%);max-height:85vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}.modalhead{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:14px}.modal h2{font-size:17px;margin:0}.value{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c0e12;border:1px solid var(--line);padding:14px;border-radius:9px;font:12px/1.6 ui-monospace,monospace;max-height:55vh;overflow:auto}.login{position:fixed;inset:0;background:#0d0f13;display:flex;align-items:center;justify-content:center;padding:20px;z-index:20}.loginbox{width:min(390px,100%);background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:26px}.loginbox h1{font-size:21px;margin-bottom:7px}.loginbox input{width:100%;margin:18px 0 10px;background:#0d0f13;border:1px solid var(--line);border-radius:9px;padding:12px;color:var(--text)}.loginbox button{width:100%}.error{color:var(--red);min-height:22px;margin:7px 0}.hidden{display:none!important}@media(max-width:700px){header{padding:0 15px}.wrap{padding:0 12px;margin:22px auto}.top{align-items:flex-start;flex-direction:column}.toolbar{width:100%}.search{width:100%}.stats{flex-wrap:wrap}.stat{flex:1;min-width:110px}th:nth-child(3),td:nth-child(3){display:none}.actions button{padding:7px 9px}.tag{display:none}}
+</style>
+</head>
+<body>
+<header><div><span class="brand"><span>P</span> PINKORI</span><span class="tag">ADMIN CONSOLE</span></div><button id="logout" class="hidden">Log out</button></header>
+<main class="wrap">
+ <div class="top"><div><h1>Redis database</h1><p>Inspect keys, values, data types and expiration.</p></div><div class="toolbar"><input id="search" class="search" placeholder="Filter keys…" autocomplete="off"><button id="reload">Refresh</button></div></div>
+ <section class="stats"><div class="stat"><b id="count">—</b><small>Loaded keys</small></div><div class="stat"><b id="shown">—</b><small>Visible keys</small></div><div class="stat"><b id="connection">Offline</b><small>Connection</small></div></section>
+ <div class="tablebox"><table><thead><tr><th>Key</th><th>Type</th><th>TTL</th><th></th></tr></thead><tbody id="rows"><tr><td colspan="4" class="empty">Enter your admin password to connect.</td></tr></tbody></table><div id="empty" class="empty hidden">No keys found.</div><div class="footer"><span id="message">Waiting for authentication.</span><button id="more" class="hidden">Load more</button></div></div>
+</main>
+<div id="login" class="login"><form id="loginForm" class="loginbox"><h1>Admin access</h1><p>Enter the dashboard password to access the Redis database.</p><input id="password" type="password" placeholder="Admin password" autocomplete="current-password" required><div id="loginError" class="error"></div><button class="primary" type="submit">Unlock database</button></form></div>
+<div id="modal" class="modalback"><section class="modal"><div class="modalhead"><h2 id="modalTitle">Key value</h2><button id="closeModal">Close</button></div><pre id="modalValue" class="value"></pre></section></div>
+<script>
+const $=id=>document.getElementById(id);
+let password=localStorage.getItem("pinkori_admin_password")||"", entries=[], cursor="0", loading=false, done=false;
+function pretty(v){return JSON.stringify(v,null,2)??String(v)}
+async function api(action,extra={}){
+ const r=await fetch("/api/redis",{method:"POST",headers:{"Content-Type":"application/json","x-admin-password":password},body:JSON.stringify({action,...extra})});
+ const data=await r.json().catch(()=>({}));
+ if(r.status===401){localStorage.removeItem("pinkori_admin_password");password="";$("login").classList.remove("hidden");throw new Error("Incorrect password. Please sign in again.");}
+ if(!r.ok)throw new Error(data.error||"Request failed.");
+ return data;
+}
+function ttlLabel(ttl){if(ttl===-1)return "No expiry";if(ttl===-2)return "Missing";return ttl+"s"}
+function render(){
+ const q=$("search").value.toLowerCase(), filtered=entries.filter(x=>x.key.toLowerCase().includes(q));
+ $("count").textContent=entries.length;$("shown").textContent=filtered.length;
+ $("rows").innerHTML=filtered.map((e,i)=>'<tr><td class="key"></td><td><span class="type"></span></td><td class="muted"></td><td><div class="actions"><button data-view="'+i+'">View</button><button class="danger" data-delete="'+i+'">Delete</button></div></td></tr>').join("");
+ [...$("rows").querySelectorAll("tr")].forEach((tr,i)=>{const e=filtered[i];tr.children[0].textContent=e.key;tr.children[1].firstChild.textContent=e.type;tr.children[2].textContent=ttlLabel(e.ttl);tr.querySelector("[data-view]").addEventListener("click",()=>view(e));tr.querySelector("[data-delete]").addEventListener("click",()=>removeKey(e));});
+ $("empty").classList.toggle("hidden",filtered.length!==0);
+ $("more").classList.toggle("hidden",done||q.length>0);
+}
+function view(e){$("modalTitle").textContent=e.key+" · "+e.type;$("modalValue").textContent=pretty(e.value);$("modal").style.display="flex"}
+async function load(reset=false){
+ if(loading)return;loading=true;$("reload").disabled=true;$("more").disabled=true;$("message").textContent="Loading Redis keys…";
+ try{if(reset){entries=[];cursor="0";done=false;}
+  const d=await api("list",{cursor});entries.push(...d.entries);cursor=d.cursor;done=d.done;$("connection").textContent="Connected";$("message").textContent=done?"All scanned keys loaded.":"More keys are available.";render();
+ }catch(e){$("message").textContent=e.message;$("connection").textContent="Error";if(!entries.length)$("rows").innerHTML='<tr><td colspan="4" class="empty"></td></tr>';$("rows").querySelector(".empty")?.append(document.createTextNode(e.message));}
+ finally{loading=false;$("reload").disabled=false;$("more").disabled=false;}
+}
+async function removeKey(e){
+ if(!confirm('Permanently delete Redis key "'+e.key+'"? This cannot be undone.'))return;
+ try{await api("delete",{key:e.key});entries=entries.filter(x=>x.key!==e.key);$("message").textContent="Key deleted.";render();}
+ catch(err){$("message").textContent=err.message;}
+}
+$("loginForm").addEventListener("submit",async ev=>{ev.preventDefault();password=$("password").value;$("loginError").textContent="";
+ try{await api("list",{cursor:"0"});localStorage.setItem("pinkori_admin_password",password);$("login").classList.add("hidden");$("logout").classList.remove("hidden");entries=[];cursor="0";done=false;await load(true);}
+ catch(e){$("loginError").textContent=e.message;}
+});
+$("reload").addEventListener("click",()=>load(true));$("more").addEventListener("click",()=>load(false));$("search").addEventListener("input",render);
+$("logout").addEventListener("click",()=>{localStorage.removeItem("pinkori_admin_password");password="";entries=[];$("login").classList.remove("hidden");$("logout").classList.add("hidden");$("connection").textContent="Offline";$("rows").innerHTML='<tr><td colspan="4" class="empty">Signed out.</td></tr>';});
+$("closeModal").addEventListener("click",()=>$("modal").style.display="none");$("modal").addEventListener("click",e=>{if(e.target===$("modal"))$("modal").style.display="none"});
+if(password){$("password").value=password;$("loginForm").requestSubmit();}
+</script>
+</body></html>
