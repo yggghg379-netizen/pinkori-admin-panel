@@ -10,10 +10,20 @@ function passwordMatches(received, expected) {
 }
 
 function redisConfig() {
-  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.PINKORI_RESR_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) throw new Error("Redis environment variables are not configured.");
-  return { url: url.replace(/\/+$/, ""), token };
+  // PINKORI's Upstash integration variables are the primary configuration.
+  // The generic names remain as fallbacks for standalone deployments.
+  const url =
+    process.env.PINKORI_KV_REST_API_URL ||
+    process.env.UPSTASH_REDIS_REST_URL;
+  const token =
+    process.env.PINKORI_KV_REST_API_TOKEN ||
+    process.env.UPSTASH_REDIS_REST_TOKEN;
+
+  if (!url || !token) {
+    throw new Error("Redis REST URL or full-access REST token is not configured.");
+  }
+
+  return { url: url.replace(/\\/+$/, ""), token };
 }
 
 async function redisCommand(config, command) {
@@ -65,7 +75,7 @@ module.exports = async function handler(req, res) {
 
     if (action === "list") {
       const cursor = String(body.cursor ?? "0");
-      if (!/^\d+$/.test(cursor)) return send(res, 400, { error: "Invalid scan cursor." });
+      if (!/^\\d+$/.test(cursor)) return send(res, 400, { error: "Invalid scan cursor." });
 
       // SCAN avoids blocking Redis with KEYS * on a large production database.
       const scan = await redisCommand(config, ["SCAN", cursor, "COUNT", "100"]);
@@ -93,6 +103,6 @@ module.exports = async function handler(req, res) {
     return send(res, 400, { error: "Unknown action." });
   } catch (error) {
     console.error("[admin redis]", error);
-    return send(res, 500, { error: error.message || "Redis operation failed." });
+    return send(res, 500, { error: "Redis operation failed. Check the server logs and environment variables." });
   }
 };
