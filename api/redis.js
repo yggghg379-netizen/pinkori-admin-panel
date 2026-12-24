@@ -336,6 +336,35 @@ module.exports = async function handler(req, res) {
       if (!result) return send(res, 404, { error: "User not found or already deleted." });
       return send(res, 200, result);
     }
+    if (body.action === "deletedAccounts") {
+      const tombstoneKeys = await scanKeys(config, "pinkori:account:deleted:*");
+      const usernameKeys = await scanKeys(config, "pinkori:account:deleted-username:*");
+      const deleted = new Map();
+      for (const key of tombstoneKeys) {
+        const record = parseJson(await redis(config, ["GET", key]));
+        if (!record) continue;
+        const discordId = String(record.discordId || key.slice("pinkori:account:deleted:".length));
+        deleted.set(discordId, {
+          discordId,
+          username: record.username || null,
+          accountId: record.accountId || null,
+          deletedAt: record.deletedAt || null
+        });
+      }
+      for (const key of usernameKeys) {
+        const record = parseJson(await redis(config, ["GET", key]));
+        if (!record) continue;
+        const discordId = String(record.discordId || "");
+        if (!discordId) continue;
+        const existing = deleted.get(discordId) || { discordId, accountId: null, deletedAt: null };
+        existing.username = existing.username || record.username || key.slice("pinkori:account:deleted-username:".length);
+        existing.deletedAt = existing.deletedAt || record.deletedAt || null;
+        deleted.set(discordId, existing);
+      }
+      const accounts = [...deleted.values()].sort((x,y) => Date.parse(y.deletedAt || 0) - Date.parse(x.deletedAt || 0));
+      return send(res, 200, { accounts, count: accounts.length });
+    }
+
     if (body.action === "users") {
       const result = await listUsers(config, String(body.cursor ?? "0"));
       return send(res, 200, result);
