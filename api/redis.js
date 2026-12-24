@@ -218,6 +218,44 @@ async function deleteUserData(config, discordId) {
   return { deleted: true, deletedConversations, deletedMessages, removedFriendLinks, revokedSessions };
 }
 
+
+async function deleteFriendLink(config, discordId, friendId) {
+  if (!/^\\d{17,20}$/.test(discordId) || !/^\\d{17,20}$/.test(friendId) || discordId === friendId) {
+    throw new Error("Invalid account IDs.");
+  }
+  const [a,b] = await Promise.all([
+    redis(config, ["SREM", `pinkori:friends:${discordId}`, friendId]),
+    redis(config, ["SREM", `pinkori:friends:${friendId}`, discordId])
+  ]);
+  const requestKeys = [
+    `pinkori:friendrequest:${discordId}:${friendId}`,
+    `pinkori:friendrequest:${friendId}:${discordId}`
+  ];
+  await redis(config, ["DEL", ...requestKeys]);
+  await Promise.all([
+    redis(config, ["SREM", `pinkori:friendrequests:in:${discordId}`, friendId]),
+    redis(config, ["SREM", `pinkori:friendrequests:in:${friendId}`, discordId])
+  ]);
+  return { deleted: Number(a || 0) + Number(b || 0) > 0, removedLinks: Number(a || 0) + Number(b || 0) };
+}
+
+async function deleteMessage(config, discordId, conversationId, messageId) {
+  if (!/^\\d{17,20}$/.test(discordId) || !conversationId || !messageId) throw new Error("Invalid message reference.");
+  const meta = parseJson(await redis(config, ["GET", `conversation:${conversationId}:meta`]));
+  if (!Array.isArray(meta?.participants) || !meta.participants.map(String).includes(discordId)) {
+    throw new Error("Conversation not found for this account.");
+  }
+  const key = `conversation:${conversationId}:messages`;
+  const rows = await redis(config, ["LRANGE", key, "0", "-1"]);
+  const match = (Array.isArray(rows) ? rows : []).find(raw => {
+    const item = parseJson(raw);
+    return item && String(item.id || "") === String(messageId);
+  });
+  if (!match) return { deleted: false, error: "Message not found." };
+  const removed = await redis(config, ["LREM", key, "1", match]);
+  return { deleted: Number(removed || 0) > 0 };
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -268,6 +306,21 @@ module.exports = async function handler(req, res) {
       if (durationMs) await redis(config, ["SET", key, JSON.stringify(ban), "PX", durationMs]);
       else await redis(config, ["SET", key, JSON.stringify(ban)]);
       return send(res, 200, { banned: true, ban });
+    }
+
+    if (body.action === "deleteFriend") {
+      const discordId = String(body.discordId || "");
+      const friendId = String(body.friendId || "");
+      const result = await deleteFriendLink(config, discordId, friendId);
+      return send(res, 200, result);
+    }
+    if (body.action === "deleteMessage") {
+      const discordId = String(body.discordId || "");
+      const conversationId = String(body.conversationId || "");
+      const messageId = String(body.messageId || "");
+      const result = await deleteMessage(config, discordId, conversationId, messageId);
+      if (result.error) return send(res, 404, { error: result.error });
+      return send(res, 200, result);
     }
     if (body.action === "deleteUser") {
       const discordId = String(body.discordId || "");
