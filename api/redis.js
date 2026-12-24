@@ -131,8 +131,12 @@ async function deleteUserData(config, discordId) {
   const account = await getAccount(config, discordId);
   if (!account) return null;
 
-  const conversationIds = (await redis(config, ["SMEMBERS", `user:${discordId}:conversations`])) || [];
-  const friendIds = (await redis(config, ["SMEMBERS", `pinkori:friends:${discordId}`])) || [];
+  const indexedConversationIds = (await redis(config, ["SMEMBERS", `user:${discordId}:conversations`])) || [];
+  const conversationMetaKeys = await scanKeys(config, "conversation:*:meta");
+  const conversationIds = [...new Set([
+    ...indexedConversationIds.map(String),
+    ...conversationMetaKeys.map(key => key.slice("conversation:".length, -":meta".length))
+  ])];
   const incomingIds = (await redis(config, ["SMEMBERS", `pinkori:friendrequests:in:${discordId}`])) || [];
   let deletedConversations = 0;
   let deletedMessages = 0;
@@ -174,9 +178,11 @@ async function deleteUserData(config, discordId) {
     deletedConversations++;
   }
 
-  for (const friendId of friendIds.map(String)) {
-    await redis(config, ["SREM", `pinkori:friends:${friendId}`, discordId]);
-    removedFriendLinks++;
+  const friendSets = await scanKeys(config, "pinkori:friends:*");
+  for (const key of friendSets) {
+    if (key === `pinkori:friends:${discordId}`) continue;
+    const removed = await redis(config, ["SREM", key, discordId]);
+    removedFriendLinks += Number(removed || 0);
   }
   for (const senderId of incomingIds.map(String)) {
     await redis(config, ["DEL", `pinkori:friendrequest:${discordId}:${senderId}`]);
