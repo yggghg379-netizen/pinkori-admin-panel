@@ -127,11 +127,11 @@ async function scanKeys(config, pattern) {
 }
 
 async function deleteUserData(config, discordId) {
-  if (!/^\\d{17,20}$/.test(discordId)) throw new Error("Invalid Discord user ID.");
+  if (!/^\d{17,20}$/.test(discordId)) throw new Error("Invalid Discord user ID.");
   const account = await getAccount(config, discordId);
   if (!account) return null;
 
-  const conversationIds = (await redis(config, ["SMEMBERS", `user:${discordId}:conversations"])) || [];
+  const conversationIds = (await redis(config, ["SMEMBERS", `user:${discordId}:conversations`])) || [];
   const friendIds = (await redis(config, ["SMEMBERS", `pinkori:friends:${discordId}`])) || [];
   const incomingIds = (await redis(config, ["SMEMBERS", `pinkori:friendrequests:in:${discordId}`])) || [];
   let deletedConversations = 0;
