@@ -114,6 +114,104 @@ async function userDetails(config, discordId) {
   };
 }
 
+
+async function scanKeys(config, pattern) {
+  let cursor = "0";
+  const found = [];
+  do {
+    const page = await redis(config, ["SCAN", cursor, "MATCH", pattern, "COUNT", "200"]);
+    cursor = String(page?.[0] ?? "0");
+    if (Array.isArray(page?.[1])) found.push(...page[1].map(String));
+  } while (cursor !== "0");
+  return [...new Set(found)];
+}
+
+async function deleteUserData(config, discordId) {
+  if (!/^\\d{17,20}$/.test(discordId)) throw new Error("Invalid Discord user ID.");
+  const account = await getAccount(config, discordId);
+  if (!account) return null;
+
+  const conversationIds = (await redis(config, ["SMEMBERS", `user:${discordId}:conversations"])) || [];
+  const friendIds = (await redis(config, ["SMEMBERS", `pinkori:friends:${discordId}`])) || [];
+  const incomingIds = (await redis(config, ["SMEMBERS", `pinkori:friendrequests:in:${discordId}`])) || [];
+  let deletedConversations = 0;
+  let deletedMessages = 0;
+  let removedFriendLinks = 0;
+  let revokedSessions = 0;
+
+  for (const conversationId of conversationIds.map(String)) {
+    const meta = parseJson(await redis(config, ["GET", `conversation:${conversationId}:meta`]));
+    const participants = Array.isArray(meta?.participants) ? meta.participants.map(String) : [];
+    if (!participants.includes(discordId)) continue;
+    const rows = await redis(config, ["LLEN", `conversation:${conversationId}:messages`]);
+    deletedMessages += Number(rows || 0);
+    for (const participantId of participants) {
+      if (participantId !== discordId) {
+        await redis(config, ["SREM", `user:${participantId}:conversations`, conversationId]);
+      }
+    }
+    await redis(config, ["DEL", `conversation:${conversationId}:meta`, `conversation:${conversationId}:messages`]);
+    deletedConversations++;
+  }
+
+  for (const friendId of friendIds.map(String)) {
+    await redis(config, ["SREM", `pinkori:friends:${friendId}`, discordId]);
+    removedFriendLinks++;
+  }
+  for (const senderId of incomingIds.map(String)) {
+    await redis(config, ["DEL", `pinkori:friendrequest:${discordId}:${senderId}`]);
+  }
+  const outgoingRequestKeys = await scanKeys(config, `pinkori:friendrequest:*:${discordId}`);
+  const incomingRequestKeys = await scanKeys(config, `pinkori:friendrequest:${discordId}:*`);
+  for (const key of [...new Set([...outgoingRequestKeys, ...incomingRequestKeys])]) {
+    const parts = key.split(":");
+    const recipientId = parts[2];
+    const senderId = parts[3];
+    if (recipientId && senderId) {
+      await redis(config, ["SREM", `pinkori:friendrequests:in:${recipientId}`, senderId]);
+    }
+    await redis(config, ["DEL", key]);
+  }
+
+  // Remove stale references even if a friend's local list was incomplete.
+  const requestSets = await scanKeys(config, "pinkori:friendrequests:in:*");
+  for (const key of requestSets) {
+    if (key === `pinkori:friendrequests:in:${discordId}`) continue;
+    await redis(config, ["SREM", key, discordId]);
+  }
+
+  // Revoke browser-cookie sessions, API bearer sessions and pending sign-in handoffs.
+  for (const pattern of ["pinkori:session:*", "pinkori:api-session:*", "pinkori:handoff:*", "pinkori:handoff-result:*"]) {
+    const keys = await scanKeys(config, pattern);
+    for (const key of keys) {
+      const value = parseJson(await redis(config, ["GET", key]));
+      const ownerId = String(value?.discordId || value?.account?.discordId || "");
+      if (ownerId === discordId) {
+        await redis(config, ["DEL", key]);
+        revokedSessions++;
+      }
+    }
+  }
+
+  await redis(config, [
+    "SET",
+    `pinkori:account:deleted:${discordId}`,
+    JSON.stringify({ discordId, deletedAt: new Date().toISOString(), accountId: account.id || null })
+  ]);
+
+  await redis(config, [
+    "DEL",
+    `pinkori:account:discord:${discordId}`,
+    `pinkori:profile:${discordId}`,
+    `pinkori:friends:${discordId}`,
+    `pinkori:friendrequests:in:${discordId}`,
+    `user:${discordId}:conversations`,
+    `pinkori:moderation:ban:${discordId}`
+  ]);
+
+  return { deleted: true, deletedConversations, deletedMessages, removedFriendLinks, revokedSessions };
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -164,6 +262,14 @@ module.exports = async function handler(req, res) {
       if (durationMs) await redis(config, ["SET", key, JSON.stringify(ban), "PX", durationMs]);
       else await redis(config, ["SET", key, JSON.stringify(ban)]);
       return send(res, 200, { banned: true, ban });
+    }
+    if (body.action === "deleteUser") {
+      const discordId = String(body.discordId || "");
+      const confirmation = String(body.confirmation || "");
+      if (confirmation !== discordId) return send(res, 400, { error: "Type the exact Discord ID to confirm account deletion." });
+      const result = await deleteUserData(config, discordId);
+      if (!result) return send(res, 404, { error: "User not found or already deleted." });
+      return send(res, 200, result);
     }
     if (body.action === "users") {
       const result = await listUsers(config, String(body.cursor ?? "0"));
