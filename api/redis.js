@@ -151,7 +151,7 @@ async function deleteUserData(config, discordId) {
   ]);
   await redis(config, ["DEL", `pinkori:account:discord:${discordId}`]);
 
-  for (const pattern of ["pinkori:session:*", "pinkori:api-session:*", "pinkori:handoff:*", "pinkori:handoff-result:*"]) {
+  for (const pattern of ["pinkori:session:*", "pinkori:api-session:*", "pinkori:handoff:*", "pinkori:handoff-result:*", "pinkori:quick-sign-in:handoff:*"]) {
     const keys = await scanKeys(config, pattern);
     for (const key of keys) {
       const value = parseJson(await redis(config, ["GET", key]));
@@ -212,7 +212,8 @@ async function deleteUserData(config, discordId) {
     `pinkori:friends:${discordId}`,
     `pinkori:friendrequests:in:${discordId}`,
     `user:${discordId}:conversations`,
-    `pinkori:moderation:ban:${discordId}`
+    `pinkori:moderation:ban:${discordId}`,
+    `pinkori:quick-sign-in:account:${discordId}`
   ]);
 
   return { deleted: true, deletedConversations, deletedMessages, removedFriendLinks, revokedSessions };
