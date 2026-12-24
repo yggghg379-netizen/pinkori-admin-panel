@@ -144,11 +144,16 @@ async function deleteUserData(config, discordId) {
   let revokedSessions = 0;
 
   // Mark the account deleted and revoke access before touching its related data.
+  const deletedAt = new Date().toISOString();
+  const deletedUsername = String(account.username || account.discordUsername || "").trim().toLowerCase();
   await redis(config, [
     "SET",
     `pinkori:account:deleted:${discordId}`,
-    JSON.stringify({ discordId, deletedAt: new Date().toISOString(), accountId: account.id || null })
+    JSON.stringify({ discordId, username: deletedUsername || null, deletedAt, accountId: account.id || null })
   ]);
+  if (/^[a-z]{1,24}$/.test(deletedUsername)) {
+    await redis(config, ["SET", `pinkori:account:deleted-username:${deletedUsername}`, JSON.stringify({ discordId, username: deletedUsername, deletedAt })]);
+  }
   await redis(config, ["DEL", `pinkori:account:discord:${discordId}`]);
 
   for (const pattern of ["pinkori:session:*", "pinkori:api-session:*", "pinkori:handoff:*", "pinkori:handoff-result:*", "pinkori:quick-sign-in:handoff:*"]) {
