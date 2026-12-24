@@ -226,7 +226,7 @@ async function deleteUserData(config, discordId) {
 
 
 async function deleteFriendLink(config, discordId, friendId) {
-  if (!/^\\d{17,20}$/.test(discordId) || !/^\\d{17,20}$/.test(friendId) || discordId === friendId) {
+  if (!/^\d{17,20}$/.test(discordId) || !/^\d{17,20}$/.test(friendId) || discordId === friendId) {
     throw new Error("Invalid account IDs.");
   }
   const [a,b] = await Promise.all([
@@ -246,7 +246,7 @@ async function deleteFriendLink(config, discordId, friendId) {
 }
 
 async function deleteMessage(config, discordId, conversationId, messageId) {
-  if (!/^\\d{17,20}$/.test(discordId) || !conversationId || !messageId) throw new Error("Invalid message reference.");
+  if (!/^\d{17,20}$/.test(discordId) || !conversationId || !messageId) throw new Error("Invalid message reference.");
   const meta = parseJson(await redis(config, ["GET", `conversation:${conversationId}:meta`]));
   if (!Array.isArray(meta?.participants) || !meta.participants.map(String).includes(discordId)) {
     throw new Error("Conversation not found for this account.");
