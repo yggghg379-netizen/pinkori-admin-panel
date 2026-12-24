@@ -139,6 +139,26 @@ async function deleteUserData(config, discordId) {
   let removedFriendLinks = 0;
   let revokedSessions = 0;
 
+  // Mark the account deleted and revoke access before touching its related data.
+  await redis(config, [
+    "SET",
+    `pinkori:account:deleted:${discordId}`,
+    JSON.stringify({ discordId, deletedAt: new Date().toISOString(), accountId: account.id || null })
+  ]);
+  await redis(config, ["DEL", `pinkori:account:discord:${discordId}`]);
+
+  for (const pattern of ["pinkori:session:*", "pinkori:api-session:*", "pinkori:handoff:*", "pinkori:handoff-result:*"]) {
+    const keys = await scanKeys(config, pattern);
+    for (const key of keys) {
+      const value = parseJson(await redis(config, ["GET", key]));
+      const ownerId = String(value?.discordId || value?.account?.discordId || "");
+      if (ownerId === discordId) {
+        await redis(config, ["DEL", key]);
+        revokedSessions++;
+      }
+    }
+  }
+
   for (const conversationId of conversationIds.map(String)) {
     const meta = parseJson(await redis(config, ["GET", `conversation:${conversationId}:meta`]));
     const participants = Array.isArray(meta?.participants) ? meta.participants.map(String) : [];
@@ -180,28 +200,8 @@ async function deleteUserData(config, discordId) {
     await redis(config, ["SREM", key, discordId]);
   }
 
-  // Revoke browser-cookie sessions, API bearer sessions and pending sign-in handoffs.
-  for (const pattern of ["pinkori:session:*", "pinkori:api-session:*", "pinkori:handoff:*", "pinkori:handoff-result:*"]) {
-    const keys = await scanKeys(config, pattern);
-    for (const key of keys) {
-      const value = parseJson(await redis(config, ["GET", key]));
-      const ownerId = String(value?.discordId || value?.account?.discordId || "");
-      if (ownerId === discordId) {
-        await redis(config, ["DEL", key]);
-        revokedSessions++;
-      }
-    }
-  }
-
-  await redis(config, [
-    "SET",
-    `pinkori:account:deleted:${discordId}`,
-    JSON.stringify({ discordId, deletedAt: new Date().toISOString(), accountId: account.id || null })
-  ]);
-
   await redis(config, [
     "DEL",
-    `pinkori:account:discord:${discordId}`,
     `pinkori:profile:${discordId}`,
     `pinkori:friends:${discordId}`,
     `pinkori:friendrequests:in:${discordId}`,
