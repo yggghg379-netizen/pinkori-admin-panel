@@ -336,6 +336,39 @@ module.exports = async function handler(req, res) {
       if (!result) return send(res, 404, { error: "User not found or already deleted." });
       return send(res, 200, result);
     }
+    if (body.action === "refreshProfile") {
+      const discordId = String(body.discordId || "");
+      if (!/^\\d{15,22}$/.test(discordId)) return send(res, 400, { error: "Invalid Discord user ID." });
+      const accountKey = `pinkori:account:discord:${discordId}`;
+      const account = parseJson(await redis(config, ["GET", accountKey]));
+      if (!account) return send(res, 404, { error: "PINKORI account not found." });
+      const savedRaw = await redis(config, ["GET", `pinkori:discord:refresh:${discordId}`]);
+      if (!savedRaw) return send(res, 409, { error: "This account has no saved Discord refresh token. The user must sign in with Discord again." });
+      const saved = parseJson(savedRaw);
+      const clientId = process.env.DISCORD_CLIENT_ID;
+      const clientSecret = process.env.DISCORD_CLIENT_SECRET;
+      const redirectUri = process.env.DISCORD_REDIRECT_URI || "https://pinkori-id.vercel.app/api/discord/callback";
+      if (!clientId || !clientSecret) return send(res, 503, { error: "Discord OAuth credentials are not configured in Admin Panel." });
+      const tokenResponse = await fetch("https://discord.com/api/oauth2/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "refresh_token", refresh_token: saved.refreshToken, redirect_uri: redirectUri })
+      });
+      const tokenData = await tokenResponse.json();
+      if (!tokenResponse.ok || !tokenData.access_token) return send(res, 502, { error: "Discord authorization expired. User must sign in again." });
+      const profileResponse = await fetch("https://discord.com/api/users/@me", { headers: { Authorization: `Bearer ${tokenData.access_token}` } });
+      const profile = await profileResponse.json();
+      if (!profileResponse.ok || String(profile.id) !== discordId) return send(res, 502, { error: "Discord profile could not be refreshed." });
+      const now = new Date().toISOString();
+      account.username = profile.global_name || profile.username;
+      account.discordUsername = profile.username;
+      account.avatar = profile.avatar || null;
+      account.country = account.country || "Unavailable";
+      account.updatedAt = now;
+      await redis(config, ["SET", accountKey, JSON.stringify(account)]);
+      if (tokenData.refresh_token) await redis(config, ["SET", `pinkori:discord:refresh:${discordId}`, JSON.stringify({ refreshToken: tokenData.refresh_token, updatedAt: now }), "EX", 60 * 60 * 24 * 365]);
+      return send(res, 200, { account: { ...account, country: account.country }, refreshedAt: now });
+    }
     if (body.action === "deletedAccounts") {
       const tombstoneKeys = await scanKeys(config, "pinkori:account:deleted:*");
       const usernameKeys = await scanKeys(config, "pinkori:account:deleted-username:*");
