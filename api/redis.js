@@ -43,6 +43,7 @@ async function getAccount(config, discordId) {
     username: account.username || null,
     discordUsername: account.discordUsername || null,
     avatar: account.avatar || null,
+    country: account.country || "Unavailable",
     createdAt: account.createdAt || null,
     updatedAt: account.updatedAt || null
   };
